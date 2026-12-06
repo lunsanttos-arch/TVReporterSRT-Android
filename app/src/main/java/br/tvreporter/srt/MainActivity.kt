@@ -37,6 +37,7 @@ import io.github.thibaultbee.streampack.core.streamers.single.AudioConfig
 import io.github.thibaultbee.streampack.core.streamers.single.SingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -47,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private var isStreaming = false
     private var isPrepared = false
     private var isMuted = false
+    private var prepareJob: Job? = null
 
     private data class CameraChoice(val id: String, val label: String)
     private data class MicrophoneChoice(val id: Int?, val label: String)
@@ -95,8 +97,39 @@ class MainActivity : AppCompatActivity() {
         setupControls()
         setupReturnDrag()
         observeAudioLevel()
-        startReturnIfEnabled()
+        observeStreamHealth()
         requestPermissionsIfNeeded()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // O retorno só toca com o app na tela; volta sozinho ao reabrir.
+        startReturnIfEnabled()
+    }
+
+    override fun onStop() {
+        returnPlayer.stop()
+        super.onStop()
+    }
+
+    /** Detecta queda da conexão SRT durante a transmissão e avisa o repórter. */
+    private fun observeStreamHealth() {
+        lifecycleScope.launch {
+            streamer.throwableFlow.collect { error ->
+                if (error != null && isStreaming) {
+                    showToast("Transmissão interrompida: ${error.message ?: "conexão SRT perdida"}")
+                    stopLive(finalStatus = "ERRO")
+                }
+            }
+        }
+        lifecycleScope.launch {
+            streamer.isStreamingFlow.collect { streaming ->
+                if (!streaming && isStreaming) {
+                    showToast("A conexão SRT caiu.")
+                    stopLive(finalStatus = "ERRO")
+                }
+            }
+        }
     }
 
     private fun setupControls() {
@@ -125,8 +158,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun prepareStreamer() {
-        lifecycleScope.launch {
+    private fun prepareStreamer(): Job {
+        prepareJob?.takeIf { it.isActive }?.let { return it }
+        return lifecycleScope.launch {
             try {
                 streamer.setAudioConfig(
                     AudioConfig(
@@ -145,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 setStatus("ERRO")
                 showToast("Erro ao preparar câmera/áudio: ${t.message}")
             }
-        }
+        }.also { prepareJob = it }
     }
 
     private fun showSettingsDialog() {
@@ -229,6 +263,12 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
+                val passphrase = passphraseEdit.text.toString()
+                if (passphrase.isNotEmpty() && passphrase.length !in 10..79) {
+                    showToast("A senha SRT precisa ter de 10 a 79 caracteres (ou ficar vazia).")
+                    return@setOnClickListener
+                }
+
                 val returnEnabled = returnEnabledCheckBox.isChecked
                 val returnHost = returnHostEdit.text.toString().trim()
                 val returnPort = returnPortEdit.text.toString().toIntOrNull()
@@ -244,7 +284,7 @@ class MainActivity : AppCompatActivity() {
                     .putString("host", host)
                     .putString("port", port.toString())
                     .putString("streamId", streamIdEdit.text.toString().trim())
-                    .putString("passphrase", passphraseEdit.text.toString())
+                    .putString("passphrase", passphrase)
                     .putString("cameraId", cameraId)
                     .apply {
                         if (microphoneId == null) remove("microphoneId") else putInt("microphoneId", microphoneId)
@@ -432,11 +472,6 @@ class MainActivity : AppCompatActivity() {
             requestPermissionsIfNeeded()
             return
         }
-        if (!isPrepared) {
-            prepareStreamer()
-            return
-        }
-
         val prefs = getSharedPreferences("stream", MODE_PRIVATE)
         val host = prefs.getString("host", "192.168.20.53")?.trim().orEmpty()
         val port = prefs.getString("port", "6767")?.toIntOrNull()
@@ -448,6 +483,10 @@ class MainActivity : AppCompatActivity() {
         val latencyIndex = prefs.getInt("latency", latencyOptions.indexOf(200)).coerceIn(0, latencyOptions.lastIndex)
         val streamId = prefs.getString("streamId", "")?.trim()?.ifBlank { null }
         val passphrase = prefs.getString("passphrase", "")?.ifBlank { null }
+        if (passphrase != null && passphrase.length !in 10..79) {
+            showToast("A senha SRT precisa ter de 10 a 79 caracteres. Corrija nas configurações.")
+            return
+        }
         isMuted = prefs.getBoolean("muted", false)
 
         setStatus("CONECTANDO")
@@ -455,6 +494,11 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
+                if (!isPrepared) {
+                    prepareStreamer().join()
+                    if (!isPrepared) error("câmera/áudio não foram preparados")
+                    setStatus("CONECTANDO")
+                }
                 applySelectedDevices()
                 applyVideoConfig()
                 val descriptor = SrtMediaDescriptor(
@@ -477,7 +521,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun stopLive() {
+    private fun stopLive(finalStatus: String = "OFFLINE") {
+        isStreaming = false
         binding.liveButton.isEnabled = false
         lifecycleScope.launch {
             try {
@@ -486,7 +531,7 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 isStreaming = false
                 AudioLevelMonitor.clear()
-                setStatus("OFFLINE")
+                setStatus(finalStatus)
                 binding.liveButton.isEnabled = true
             }
         }
