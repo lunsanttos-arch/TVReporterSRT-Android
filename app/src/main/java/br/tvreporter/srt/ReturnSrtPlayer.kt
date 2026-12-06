@@ -31,7 +31,7 @@ class ReturnSrtPlayer(
                 MediaPlayer.Event.Opening -> onStateChanged("CONECTANDO")
                 MediaPlayer.Event.Playing -> onStateChanged("RETORNO OK")
                 MediaPlayer.Event.Buffering -> {
-                    if (event.buffering < 100f) onStateChanged("BUFFER \${event.buffering.toInt()}%")
+                    if (event.buffering < 100f) onStateChanged("BUFFER ${event.buffering.toInt()}%")
                 }
                 MediaPlayer.Event.EndReached -> onStateChanged("SEM SINAL")
                 MediaPlayer.Event.EncounteredError -> onStateChanged("ERRO")
@@ -40,12 +40,14 @@ class ReturnSrtPlayer(
         }
     }
 
-    fun play(host: String, port: Int) {
+    fun play(host: String, port: Int, latencyMs: Int = 200) {
         stop()
 
-        val media = Media(libVlc, Uri.parse("srt://\$host:\$port"))
-        media.addOption(":network-caching=200")
-        media.addOption(":live-caching=200")
+        // O VLC conecta em SRT como Caller por padrão; o vMix deve estar como Listener.
+        val media = Media(libVlc, Uri.parse("srt://$host:$port"))
+        media.addOption(":srt-latency=$latencyMs")
+        media.addOption(":network-caching=$latencyMs")
+        media.addOption(":live-caching=$latencyMs")
         media.addOption(":drop-late-frames")
         media.addOption(":skip-frames")
         player.media = media
@@ -56,7 +58,8 @@ class ReturnSrtPlayer(
     }
 
     fun stop() {
-        if (player.isPlaying) player.stop()
+        // Para também quando ainda está conectando/bufferizando, não só quando já toca.
+        runCatching { player.stop() }
     }
 
     fun release() {
