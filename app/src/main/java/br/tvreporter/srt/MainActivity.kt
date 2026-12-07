@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,6 +20,8 @@ import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +47,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var streamer: SingleStreamer
     private lateinit var returnPlayer: ReturnSrtPlayer
+    private lateinit var audioManager: AudioManager
+    private val headphoneCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = applyReturnAudio()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = applyReturnAudio()
+    }
 
     private var isStreaming = false
     private var isPrepared = false
@@ -92,6 +100,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         isMuted = getSharedPreferences("stream", MODE_PRIVATE).getBoolean("muted", false)
+
+        audioManager = getSystemService(AudioManager::class.java)
+        audioManager.registerAudioDeviceCallback(headphoneCallback, null)
+        binding.returnAudioButton.setOnClickListener { cycleReturnAudioOutput() }
+        applyReturnAudio()
 
         refreshDeviceLists()
         setupControls()
@@ -206,6 +219,22 @@ class MainActivity : AppCompatActivity() {
         val returnHostEdit = view.findViewById<EditText>(R.id.returnHostEdit)
         val returnPortEdit = view.findViewById<EditText>(R.id.returnPortEdit)
         val refreshButton = view.findViewById<View>(R.id.refreshDevicesButton)
+        val returnAudioSpinner = view.findViewById<Spinner>(R.id.returnAudioSpinner)
+        val returnVolumeSeekBar = view.findViewById<SeekBar>(R.id.returnVolumeSeekBar)
+        val returnVolumeLabel = view.findViewById<TextView>(R.id.returnVolumeLabel)
+
+        val audioOutputs = ReturnAudioOutput.entries
+        returnAudioSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, audioOutputs.map { it.label })
+        returnAudioSpinner.setSelection(audioOutputs.indexOf(ReturnAudioOutput.fromKey(prefs.getString("returnAudioOutput", null))))
+        returnVolumeSeekBar.progress = prefs.getInt("returnVolume", 100)
+        returnVolumeLabel.text = "Volume do retorno: ${returnVolumeSeekBar.progress}%"
+        returnVolumeSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                returnVolumeLabel.text = "Volume do retorno: $progress%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
 
         hostEdit.setText(prefs.getString("host", "192.168.20.53"))
         portEdit.setText(prefs.getString("port", "6767"))
@@ -296,7 +325,10 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("returnEnabled", returnEnabled)
                     .putString("returnHost", returnHost)
                     .putString("returnPort", returnPort?.toString() ?: "")
+                    .putString("returnAudioOutput", audioOutputs[returnAudioSpinner.selectedItemPosition.coerceAtLeast(0)].key)
+                    .putInt("returnVolume", returnVolumeSeekBar.progress)
                     .apply()
+                applyReturnAudio()
 
                 isMuted = muteCheckBox.isChecked
                 lifecycleScope.launch {
@@ -330,6 +362,35 @@ class MainActivity : AppCompatActivity() {
 
         binding.returnPanel.visibility = View.VISIBLE
         returnPlayer.play(host, port)
+        applyReturnAudio()
+    }
+
+    /** Liga/desliga o som do retorno conforme a saída escolhida e se há fone conectado. */
+    private fun applyReturnAudio() {
+        if (!::returnPlayer.isInitialized) return
+        val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+        val output = ReturnAudioOutput.fromKey(prefs.getString("returnAudioOutput", null))
+        val volume = prefs.getInt("returnVolume", 100)
+        val headphones = Headphones.isConnected(audioManager)
+        val audible = when (output) {
+            ReturnAudioOutput.HEADPHONES -> headphones
+            ReturnAudioOutput.AUTO -> true
+            ReturnAudioOutput.OFF -> false
+        }
+        returnPlayer.setVolume(if (audible) volume else 0)
+
+        val noHeadphones = output == ReturnAudioOutput.HEADPHONES && !headphones
+        binding.returnAudioButton.text = if (noHeadphones) "🎧 SEM FONE" else output.shortLabel
+        binding.returnAudioButton.setTextColor(if (noHeadphones) Color.rgb(255, 204, 128) else Color.WHITE)
+    }
+
+    /** Botão rápido no painel do retorno: FONE → AUTO → MUDO (funciona durante a live). */
+    private fun cycleReturnAudioOutput() {
+        val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+        val next = ReturnAudioOutput.fromKey(prefs.getString("returnAudioOutput", null)).next()
+        prefs.edit().putString("returnAudioOutput", next.key).apply()
+        applyReturnAudio()
+        showToast("Áudio do retorno: ${next.label}")
     }
 
     private fun restartReturn() {
@@ -559,6 +620,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { audioManager.unregisterAudioDeviceCallback(headphoneCallback) }
         returnPlayer.release()
         try {
             streamer.releaseBlocking()

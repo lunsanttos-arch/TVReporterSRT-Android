@@ -23,13 +23,18 @@ class ReturnSrtPlayer(
     )
 
     private val player = MediaPlayer(libVlc)
+    private var volume = 100
 
     init {
         player.attachViews(videoLayout, null, false, false)
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Opening -> onStateChanged("CONECTANDO")
-                MediaPlayer.Event.Playing -> onStateChanged("RETORNO OK")
+                MediaPlayer.Event.Playing -> {
+                    applyVolume()
+                    onStateChanged("RETORNO OK")
+                }
+                MediaPlayer.Event.ESAdded -> applyVolume()
                 MediaPlayer.Event.Buffering -> {
                     if (event.buffering < 100f) onStateChanged("BUFFER ${event.buffering.toInt()}%")
                 }
@@ -55,6 +60,16 @@ class ReturnSrtPlayer(
 
         onStateChanged("CONECTANDO")
         player.play()
+    }
+
+    /** Volume do áudio do retorno (0 = mudo, 100 = normal). */
+    fun setVolume(percent: Int) {
+        volume = percent.coerceIn(0, 100)
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        runCatching { player.volume = volume }
     }
 
     fun stop() {
