@@ -115,6 +115,21 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/returnAudioButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#33FFFFFF"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="🎧 FONE"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/returnStatusText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

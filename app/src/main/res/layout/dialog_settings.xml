@@ -91,6 +91,32 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Saída do áudio do retorno"
+            android:textSize="13sp" />
+
+        <Spinner
+            android:id="@+id/returnAudioSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/returnVolumeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Volume do retorno: 100%"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/returnVolumeSeekBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:text="O app conecta como SRT Caller. No vMix, configure a saída de retorno como Listener."
             android:textSize="12sp"
             android:textColor="#777777" />
