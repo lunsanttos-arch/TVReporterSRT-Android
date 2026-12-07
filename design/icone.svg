@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="fundo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B2540"/>
+      <stop offset="1" stop-color="#05070D"/>
+    </linearGradient>
+    <radialGradient id="brilho" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#3A4E7A" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3A4E7A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="globo" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#F4F6F9"/>
+      <stop offset="0.6" stop-color="#B9BEC7"/>
+      <stop offset="1" stop-color="#7C828D"/>
+    </radialGradient>
+    <linearGradient id="cabo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2C2F36"/>
+      <stop offset="0.45" stop-color="#4A4F59"/>
+      <stop offset="1" stop-color="#1E2026"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#fundo)"/>
+  <rect width="1024" height="1024" fill="url(#brilho)"/>
+  <g fill="none" stroke="#FF3B30" stroke-linecap="round">
+    <path d="M 558 138 A 235 235 0 0 1 681 312" stroke-width="36"/>
+    <path d="M 618 74 A 320 320 0 0 1 761 278" stroke-width="36" opacity="0.7"/>
+  </g>
+  <!-- microfone inclinado -->
+  <g transform="translate(40 20) rotate(-28 512 520)">
+    <!-- cabo -->
+    <path d="M 462 600 L 562 600 L 546 905 Q 512 930 478 905 Z" fill="url(#cabo)"/>
+    <rect x="470" y="880" width="84" height="26" rx="10" fill="#1C1C1E" transform="translate(-4 0)"/>
+    <!-- bandeira do microfone -->
+    <rect x="392" y="440" width="240" height="190" rx="26" fill="#E5241B"/>
+    <rect x="392" y="440" width="240" height="40" rx="20" fill="#FF4A3D" opacity="0.6"/>
+    <text x="512" y="575" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="92" fill="#FFFFFF" letter-spacing="2">SRT</text>
+    <!-- globo do microfone -->
+    <circle cx="512" cy="300" r="168" fill="url(#globo)"/>
+    <clipPath id="grade"><circle cx="512" cy="300" r="150"/></clipPath>
+    <g clip-path="url(#grade)" stroke="#5A5F6A" stroke-width="7" opacity="0.55">
+      <path d="M 340 220 L 690 220 M 340 260 L 690 260 M 340 300 L 690 300 M 340 340 L 690 340 M 340 380 L 690 380"/>
+      <path d="M 432 120 L 432 480 M 472 120 L 472 480 M 512 120 L 512 480 M 552 120 L 552 480 M 592 120 L 592 480"/>
+    </g>
+    <rect x="352" y="292" width="320" height="18" rx="9" fill="#C9CDD4" opacity="0.9"/>
+    <ellipse cx="455" cy="225" rx="60" ry="34" fill="#FFFFFF" opacity="0.35" transform="rotate(-30 455 225)"/>
+  </g>
+
+</svg>
