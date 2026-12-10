@@ -29,35 +29,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Conexão SRT"
-                    android:textStyle="bold"
-                    android:textSize="16sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <EditText
-                        android:id="@+id/hostEdit"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="2"
-                        android:hint="Host / IP"
-                        android:inputType="textUri" />
-
-                    <EditText
-                        android:id="@+id/portEdit"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:hint="Porta"
-                        android:inputType="number" />
-                </LinearLayout>
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="0dp"
                     android:text="Resolução"
                     android:textStyle="bold" />
                 <Spinner
@@ -79,27 +51,6 @@
                     android:layout_height="wrap_content"
                     android:text="Ativar retorno para o repórter" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <EditText
-                        android:id="@+id/returnHostEdit"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="2"
-                        android:hint="IP do retorno"
-                        android:inputType="textUri" />
-
-                    <EditText
-                        android:id="@+id/returnPortEdit"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:hint="Porta"
-                        android:inputType="number" />
-                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
@@ -130,7 +81,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="O app conecta como SRT Caller. No vMix, configure a saída de retorno como Listener."
+                    android:text="IP e porta do retorno ficam na aba Avançado."
                     android:textSize="12sp"
                     android:textColor="#777777" />
 
@@ -182,9 +133,31 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
-                    android:text="Conexão SRT (avançado)"
-                    android:textStyle="bold" />
+                    android:text="Transmissão SRT (vMix)"
+                    android:textStyle="bold"
+                    android:textSize="16sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/hostEdit"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="Host / IP"
+                        android:inputType="textUri" />
+
+                    <EditText
+                        android:id="@+id/portEdit"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Porta"
+                        android:inputType="number" />
+                </LinearLayout>
                 <EditText
                     android:id="@+id/streamIdEdit"
                     android:layout_width="match_parent"
@@ -197,6 +170,40 @@
                     android:layout_height="wrap_content"
                     android:hint="Senha SRT (opcional)"
                     android:inputType="textPassword" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Retorno SRT"
+                    android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/returnHostEdit"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="IP do retorno"
+                        android:inputType="textUri" />
+
+                    <EditText
+                        android:id="@+id/returnPortEdit"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Porta"
+                        android:inputType="number" />
+                </LinearLayout>
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="O app conecta como SRT Caller. No vMix, configure a saída de retorno como Listener."
+                    android:textSize="12sp"
+                    android:textColor="#777777" />
 
                 <TextView
                     android:layout_width="match_parent"
