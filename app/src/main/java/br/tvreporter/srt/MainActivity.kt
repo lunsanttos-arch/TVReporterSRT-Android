@@ -1,10 +1,24 @@
 package br.tvreporter.srt
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.PointF
+import android.graphics.Rect
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.util.Range
+import android.view.GestureDetector
+import android.view.Surface
+import android.widget.AdapterView
+import android.widget.Button
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceCallback
@@ -40,9 +54,18 @@ import io.github.thibaultbee.streampack.core.interfaces.startStream
 import io.github.thibaultbee.streampack.core.streamers.single.AudioConfig
 import io.github.thibaultbee.streampack.core.streamers.single.SingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
+import io.github.thibaultbee.streampack.core.configuration.BitrateRegulatorConfig
+import io.github.thibaultbee.streampack.core.elements.metrics.WithEndpointMetrics
+import io.github.thibaultbee.streampack.core.elements.sources.video.camera.ICameraSource
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import io.github.thibaultbee.streampack.ext.srt.elements.endpoints.SrtRawMetrics
+import io.github.thibaultbee.streampack.ext.srt.regulator.controllers.intervalSrtBitrateRegulatorControllerFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -58,6 +81,31 @@ class MainActivity : AppCompatActivity() {
     private var isPrepared = false
     private var isMuted = false
     private var prepareJob: Job? = null
+
+    // Reconexão automática e saúde da conexão
+    private var isReconnecting = false
+    private var reconnectJob: Job? = null
+    private var healthJob: Job? = null
+    private var currentDescriptor: SrtMediaDescriptor? = null
+
+    // Bateria e temperatura
+    private var batteryPercent = 100
+    private var isCharging = false
+    private var thermalStatus = 0
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level >= 0 && scale > 0) batteryPercent = level * 100 / scale
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            updateWarning()
+        }
+    }
+    private var thermalListener: Any? = null
+
+    // Foco/exposição travados (toque longo na imagem)
+    private var isFocusLocked = false
 
     private data class CameraChoice(val id: String, val label: String)
     private data class MicrophoneChoice(val id: Int?, val label: String)
@@ -112,6 +160,8 @@ class MainActivity : AppCompatActivity() {
         refreshDeviceLists()
         setupControls()
         setupReturnDrag()
+        setupFocusLock()
+        setupDeviceWarnings()
         observeAudioLevel()
         observeStreamHealth()
         requestPermissionsIfNeeded()
@@ -132,20 +182,184 @@ class MainActivity : AppCompatActivity() {
     private fun observeStreamHealth() {
         lifecycleScope.launch {
             streamer.throwableFlow.collect { error ->
-                if (error != null && isStreaming) {
-                    showToast("Transmissão interrompida: ${error.message ?: "conexão SRT perdida"}")
-                    stopLive(finalStatus = "ERRO")
+                if (error != null && isStreaming && !isReconnecting) {
+                    startReconnect()
                 }
             }
         }
         lifecycleScope.launch {
             streamer.isStreamingFlow.collect { streaming ->
-                if (!streaming && isStreaming) {
-                    showToast("A conexão SRT caiu.")
-                    stopLive(finalStatus = "ERRO")
+                if (!streaming && isStreaming && !isReconnecting) {
+                    startReconnect()
                 }
             }
         }
+    }
+
+    /** A conexão caiu: tenta voltar sozinho a cada 2 s até conseguir ou o repórter encerrar. */
+    private fun startReconnect() {
+        val descriptor = currentDescriptor ?: return
+        isReconnecting = true
+        healthJob?.cancel()
+        binding.healthText.visibility = View.GONE
+        setStatus("RECONECTANDO")
+        showToast("Conexão SRT caiu. Reconectando...")
+        reconnectJob?.cancel()
+        reconnectJob = lifecycleScope.launch {
+            var attempt = 0
+            while (isActive && isStreaming) {
+                attempt++
+                runCatching { streamer.stopStream() }
+                runCatching { streamer.close() }
+                delay(2000)
+                if (!isStreaming) break
+                val ok = runCatching { streamer.startStream(descriptor) }.isSuccess
+                if (ok) {
+                    isReconnecting = false
+                    setStatus("AO VIVO")
+                    showToast("Reconectado.")
+                    startHealthMonitor()
+                    return@launch
+                }
+                binding.statusText.text = "RECONECTANDO ($attempt)"
+            }
+        }
+    }
+
+    /** Linha discreta sob o status: bitrate real, atraso (RTT) e perda de pacotes. */
+    private fun startHealthMonitor() {
+        healthJob?.cancel()
+        healthJob = lifecycleScope.launch {
+            var lastBytes = -1L
+            var lastSent = 0L
+            var lastLost = 0L
+            while (isActive && isStreaming && !isReconnecting) {
+                val stats = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val metrics = (streamer.endpoint as? WithEndpointMetrics<*>)?.metrics
+                        (metrics?.rawMetrics as? SrtRawMetrics)?.bstatsOrNull(clear = false)
+                    }.getOrNull()
+                }
+                if (stats != null) {
+                    if (lastBytes >= 0) {
+                        val mbps = (stats.byteSentTotal - lastBytes) * 8 / 1_000_000.0
+                        val sent = stats.pktSentTotal - lastSent
+                        val lost = stats.pktSndLossTotal - lastLost
+                        val lossPct = if (sent > 0) lost * 100.0 / sent else 0.0
+                        val dotColor = when {
+                            lossPct >= 5 || stats.msRTT > 600 -> Color.rgb(244, 67, 54)
+                            lossPct >= 1 || stats.msRTT > 300 -> Color.rgb(255, 193, 7)
+                            else -> Color.rgb(76, 217, 100)
+                        }
+                        val text = "● %.1f Mbps · %d ms".format(mbps, stats.msRTT.toInt()) +
+                            if (lossPct >= 0.5) " · perda %.0f%%".format(lossPct) else ""
+                        val styled = android.text.SpannableString(text)
+                        styled.setSpan(android.text.style.ForegroundColorSpan(dotColor), 0, 1, 0)
+                        binding.healthText.text = styled
+                        binding.healthText.visibility = View.VISIBLE
+                    }
+                    lastBytes = stats.byteSentTotal
+                    lastSent = stats.pktSentTotal
+                    lastLost = stats.pktSndLossTotal.toLong()
+                }
+                delay(1000)
+            }
+        }
+    }
+
+    /** Aviso só aparece com bateria baixa (sem carregar) ou celular esquentando. */
+    private fun setupDeviceWarnings() {
+        ContextCompat.registerReceiver(
+            this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val power = getSystemService(PowerManager::class.java)
+            val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                thermalStatus = status
+                runOnUiThread { updateWarning() }
+            }
+            power.addThermalStatusListener(listener)
+            thermalListener = listener
+            thermalStatus = power.currentThermalStatus
+        }
+        updateWarning()
+    }
+
+    private fun updateWarning() {
+        val hot = when {
+            thermalStatus >= 4 -> "SUPERAQUECIDO" // CRITICAL ou pior
+            thermalStatus >= 3 -> "CELULAR QUENTE" // SEVERE
+            else -> null
+        }
+        val battery = if (!isCharging && batteryPercent <= 20) "BATERIA $batteryPercent%" else null
+        val text = listOfNotNull(hot, battery).joinToString(" · ")
+        binding.warningText.text = text
+        binding.warningText.setTextColor(
+            if (thermalStatus >= 4 || (battery != null && batteryPercent <= 10)) Color.rgb(239, 83, 80) else Color.rgb(255, 204, 128)
+        )
+        binding.warningText.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * A imagem já tem pinça para zoom e toque para focar (do StreamPack).
+     * Aqui: toque longo trava foco e exposição; um toque destrava.
+     */
+    @SuppressLint("ClickableViewAccessibility", "MissingPermission")
+    private fun setupFocusLock() {
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onLongPress(e: MotionEvent) {
+                val camera = streamer.videoInput?.sourceFlow?.value as? ICameraSource ?: return
+                val x = e.x
+                val y = e.y
+                lifecycleScope.launch {
+                    runCatching {
+                        camera.settings.focusMetering.onTap(
+                            this@MainActivity,
+                            PointF(x, y),
+                            Rect(0, 0, binding.preview.width, binding.preview.height),
+                            surfaceRotationDegrees(),
+                            0L
+                        )
+                        camera.settings.exposure.setIsLocked(true)
+                    }.onSuccess {
+                        isFocusLocked = true
+                        binding.preview.enableTapToFocus = false
+                        binding.lockText.visibility = View.VISIBLE
+                    }
+                }
+            }
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (isFocusLocked) unlockFocus()
+                return false
+            }
+        })
+        binding.preview.setOnTouchListener { _, event ->
+            detector.onTouchEvent(event)
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun unlockFocus() {
+        isFocusLocked = false
+        binding.lockText.visibility = View.GONE
+        binding.preview.enableTapToFocus = true
+        val camera = streamer.videoInput?.sourceFlow?.value as? ICameraSource ?: return
+        lifecycleScope.launch {
+            runCatching {
+                camera.settings.exposure.setIsLocked(false)
+                camera.settings.focusMetering.cancelFocusAndMetering()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun surfaceRotationDegrees(): Int = when (windowManager.defaultDisplay.rotation) {
+        Surface.ROTATION_90 -> 90
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 270
+        else -> 0
     }
 
     private fun setupControls() {
@@ -216,6 +430,19 @@ class MainActivity : AppCompatActivity() {
         val microphoneSpinner = view.findViewById<Spinner>(R.id.microphoneSpinner)
         val bitrateSpinner = view.findViewById<Spinner>(R.id.bitrateSpinner)
         val resolutionSpinner = view.findViewById<Spinner>(R.id.resolutionSpinner)
+        val adaptiveCheckBox = view.findViewById<CheckBox>(R.id.adaptiveCheckBox)
+        val profileSpinner = view.findViewById<Spinner>(R.id.profileSpinner)
+        val saveProfileButton = view.findViewById<Button>(R.id.saveProfileButton)
+        val deleteProfileButton = view.findViewById<Button>(R.id.deleteProfileButton)
+        adaptiveCheckBox.isChecked = prefs.getBoolean("adaptiveBitrate", true)
+        val profileNames = ProfileStore.names(prefs)
+        val activeProfile = prefs.getString("activeProfile", null)
+        profileSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Escolher perfil…") + profileNames
+        )
+        profileSpinner.setSelection((profileNames.indexOf(activeProfile) + 1).coerceAtLeast(0))
+        deleteProfileButton.isEnabled = profileNames.isNotEmpty()
         val tabs = view.findViewById<TabLayout>(R.id.settingsTabs)
         val basicGroup = view.findViewById<View>(R.id.basicGroup)
         val advancedGroup = view.findViewById<View>(R.id.advancedGroup)
@@ -302,19 +529,18 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Salvar", null)
             .create()
 
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        fun trySave(): Boolean {
                 val host = hostEdit.text.toString().trim()
                 val port = portEdit.text.toString().toIntOrNull()
                 if (host.isBlank() || port == null || port !in 1..65535) {
                     showToast("Host ou porta inválidos.")
-                    return@setOnClickListener
+                    return false
                 }
 
                 val passphrase = passphraseEdit.text.toString()
                 if (passphrase.isNotEmpty() && passphrase.length !in 10..79) {
                     showToast("A senha SRT precisa ter de 10 a 79 caracteres (ou ficar vazia).")
-                    return@setOnClickListener
+                    return false
                 }
 
                 val returnEnabled = returnEnabledCheckBox.isChecked
@@ -322,7 +548,7 @@ class MainActivity : AppCompatActivity() {
                 val returnPort = returnPortEdit.text.toString().toIntOrNull()
                 if (returnEnabled && (returnHost.isBlank() || returnPort == null || returnPort !in 1..65535)) {
                     showToast("IP ou porta do retorno inválidos.")
-                    return@setOnClickListener
+                    return false
                 }
 
                 val cameraId = cameraChoices.getOrNull(cameraSpinner.selectedItemPosition)?.id
@@ -347,6 +573,7 @@ class MainActivity : AppCompatActivity() {
                     .putString("returnPort", returnPort?.toString() ?: "")
                     .putString("returnAudioOutput", audioOutputs[returnAudioSpinner.selectedItemPosition.coerceAtLeast(0)].key)
                     .putInt("returnVolume", returnVolumeSeekBar.progress)
+                    .putBoolean("adaptiveBitrate", adaptiveCheckBox.isChecked)
                     .apply()
                 applyReturnAudio()
 
@@ -359,10 +586,91 @@ class MainActivity : AppCompatActivity() {
                     }.onFailure { showToast("Erro ao aplicar configuração: ${it.message}") }
                 }
                 restartReturn()
+                return true
+        }
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (trySave()) dialog.dismiss()
+            }
+            saveProfileButton.setOnClickListener {
+                if (!trySave()) return@setOnClickListener
                 dialog.dismiss()
+                askProfileName(activeProfile)
+            }
+            deleteProfileButton.setOnClickListener {
+                val name = profileNames.getOrNull(profileSpinner.selectedItemPosition - 1)
+                if (name == null) {
+                    showToast("Escolha um perfil para excluir.")
+                    return@setOnClickListener
+                }
+                AlertDialog.Builder(this)
+                    .setMessage("Excluir o perfil \"$name\"?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ ->
+                        ProfileStore.delete(prefs, name)
+                        if (activeProfile == name) prefs.edit().remove("activeProfile").apply()
+                        dialog.dismiss()
+                        showToast("Perfil excluído.")
+                        showSettingsDialog()
+                    }
+                    .show()
+            }
+            profileSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                    val name = profileNames.getOrNull(position - 1) ?: return
+                    if (name == activeProfile) return
+                    if (ProfileStore.load(prefs, name)) {
+                        prefs.edit().putString("activeProfile", name).apply()
+                        dialog.dismiss()
+                        applyLoadedSettings()
+                        showToast("Perfil \"$name\" carregado.")
+                        showSettingsDialog()
+                    }
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
         dialog.show()
+    }
+
+    private fun askProfileName(suggestion: String?) {
+        val input = EditText(this).apply {
+            hint = "Ex.: Rua 4G, Estúdio, Evento"
+            setText(suggestion ?: "")
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Nome do perfil")
+            .setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    showToast("Digite um nome para o perfil.")
+                    return@setPositiveButton
+                }
+                val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+                prefs.edit().putString("activeProfile", name).apply()
+                ProfileStore.save(prefs, name)
+                showToast("Perfil \"$name\" salvo.")
+            }
+            .show()
+    }
+
+    /** Aplica na hora as configurações que vieram de um perfil. */
+    private fun applyLoadedSettings() {
+        val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+        isMuted = prefs.getBoolean("muted", false)
+        binding.audioLevelMeter.muted = isMuted
+        applyReturnAudio()
+        lifecycleScope.launch {
+            runCatching {
+                applySelectedDevices()
+                applyVideoConfig()
+            }.onFailure { showToast("Erro ao aplicar configuração: ${it.message}") }
+        }
+        restartReturn()
     }
 
     private fun startReturnIfEnabled() {
@@ -609,6 +917,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 applySelectedDevices()
                 applyVideoConfig()
+                applyBitrateRegulator()
                 val descriptor = SrtMediaDescriptor(
                     host = host,
                     port = port,
@@ -617,8 +926,10 @@ class MainActivity : AppCompatActivity() {
                     latency = latencyOptions[latencyIndex]
                 )
                 streamer.startStream(descriptor)
+                currentDescriptor = descriptor
                 isStreaming = true
                 setStatus("AO VIVO")
+                startHealthMonitor()
             } catch (t: Throwable) {
                 isStreaming = false
                 setStatus("ERRO")
@@ -629,8 +940,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Bitrate adaptativo: entre ~25% do bitrate escolhido (mín. 0,8 Mbps) e o máximo escolhido. */
+    private fun applyBitrateRegulator() {
+        val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+        if (!prefs.getBoolean("adaptiveBitrate", true)) {
+            streamer.bitrateRegulatorControllerFactory = null
+            return
+        }
+        val bitrateIndex = prefs.getInt("bitrate", bitrateOptions.indexOf(4)).coerceIn(0, bitrateOptions.lastIndex)
+        val max = bitrateOptions[bitrateIndex] * 1_000_000
+        val min = maxOf(800_000, max / 4).coerceAtMost(max)
+        streamer.bitrateRegulatorControllerFactory = intervalSrtBitrateRegulatorControllerFactory(
+            bitrateRegulatorFactory = AdaptiveSrtBitrateRegulator.Factory(),
+            bitrateRegulatorConfig = BitrateRegulatorConfig(videoBitrateRange = Range(min, max))
+        )
+    }
+
     private fun stopLive(finalStatus: String = "OFFLINE") {
         isStreaming = false
+        isReconnecting = false
+        reconnectJob?.cancel()
+        healthJob?.cancel()
+        binding.healthText.visibility = View.GONE
         binding.liveButton.isEnabled = false
         lifecycleScope.launch {
             try {
@@ -649,7 +980,7 @@ class MainActivity : AppCompatActivity() {
         binding.statusText.text = text
         val color = when (text) {
             "AO VIVO" -> Color.rgb(244, 67, 54)
-            "CONECTANDO" -> Color.rgb(255, 152, 0)
+            "CONECTANDO", "RECONECTANDO" -> Color.rgb(255, 152, 0)
             "ERRO", "SEM PERMISSÃO" -> Color.rgb(183, 28, 28)
             else -> Color.rgb(110, 35, 35)
         }
@@ -668,6 +999,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         runCatching { audioManager.unregisterAudioDeviceCallback(headphoneCallback) }
+        runCatching { unregisterReceiver(batteryReceiver) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (thermalListener as? PowerManager.OnThermalStatusChangedListener)?.let { listener ->
+                runCatching { getSystemService(PowerManager::class.java).removeThermalStatusListener(listener) }
+            }
+        }
         returnPlayer.release()
         try {
             streamer.releaseBlocking()

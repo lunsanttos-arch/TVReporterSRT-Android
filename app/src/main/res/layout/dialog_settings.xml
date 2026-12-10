@@ -29,7 +29,41 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
+                    android:text="Perfil"
+                    android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/profileSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/saveProfileButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Salvar como perfil" />
+
+                    <Button
+                        android:id="@+id/deleteProfileButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Excluir perfil" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
                     android:text="Câmera"
                     android:textStyle="bold" />
 
@@ -244,6 +278,13 @@
                         android:layout_height="48dp"
                         android:layout_weight="1" />
                 </LinearLayout>
+
+                <CheckBox
+                    android:id="@+id/adaptiveCheckBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Bitrate adaptativo (baixa sozinho quando a rede piora)" />
             </LinearLayout>
         </FrameLayout>
     </ScrollView>
