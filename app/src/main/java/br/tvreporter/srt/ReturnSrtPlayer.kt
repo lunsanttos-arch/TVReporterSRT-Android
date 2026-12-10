@@ -31,10 +31,14 @@ class ReturnSrtPlayer(
             when (event.type) {
                 MediaPlayer.Event.Opening -> onStateChanged("CONECTANDO")
                 MediaPlayer.Event.Playing -> {
+                    ensureAudioTrack()
                     applyVolume()
                     onStateChanged("RETORNO OK")
                 }
-                MediaPlayer.Event.ESAdded -> applyVolume()
+                MediaPlayer.Event.ESAdded -> {
+                    ensureAudioTrack()
+                    applyVolume()
+                }
                 MediaPlayer.Event.Buffering -> {
                     if (event.buffering < 100f) onStateChanged("BUFFER ${event.buffering.toInt()}%")
                 }
@@ -66,6 +70,15 @@ class ReturnSrtPlayer(
     fun setVolume(percent: Int) {
         volume = percent.coerceIn(0, 100)
         applyVolume()
+    }
+
+    /** Às vezes o áudio do retorno chega depois do vídeo e o VLC não liga a faixa de áudio. */
+    private fun ensureAudioTrack() {
+        runCatching {
+            if (player.audioTrack == -1 && player.audioTracksCount > 0) {
+                player.audioTracks?.firstOrNull { it.id != -1 }?.let { player.audioTrack = it.id }
+            }
+        }
     }
 
     private fun applyVolume() {

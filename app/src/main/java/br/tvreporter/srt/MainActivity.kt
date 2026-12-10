@@ -22,6 +22,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.TextView
+import com.google.android.material.tabs.TabLayout
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private val bitrateOptions = listOf(2, 3, 4, 6, 8)
     private val latencyOptions = listOf(120, 200, 300, 500, 1000)
     private val fpsOptions = listOf(30, 60)
+    private val resolutionOptions = listOf(1080, 720)
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -100,6 +102,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         isMuted = getSharedPreferences("stream", MODE_PRIVATE).getBoolean("muted", false)
+        binding.audioLevelMeter.muted = isMuted
 
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(headphoneCallback, null)
@@ -156,8 +159,8 @@ class MainActivity : AppCompatActivity() {
     private fun observeAudioLevel() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AudioLevelMonitor.level.collect { level ->
-                    binding.audioLevelMeter.setLevel(level)
+                AudioLevelMonitor.levelDb.collect { db ->
+                    binding.audioLevelMeter.setLevelDb(db)
                 }
             }
         }
@@ -212,6 +215,22 @@ class MainActivity : AppCompatActivity() {
         val cameraSpinner = view.findViewById<Spinner>(R.id.cameraSpinner)
         val microphoneSpinner = view.findViewById<Spinner>(R.id.microphoneSpinner)
         val bitrateSpinner = view.findViewById<Spinner>(R.id.bitrateSpinner)
+        val resolutionSpinner = view.findViewById<Spinner>(R.id.resolutionSpinner)
+        val tabs = view.findViewById<TabLayout>(R.id.settingsTabs)
+        val basicGroup = view.findViewById<View>(R.id.basicGroup)
+        val advancedGroup = view.findViewById<View>(R.id.advancedGroup)
+        tabs.addTab(tabs.newTab().setText("Básico"))
+        tabs.addTab(tabs.newTab().setText("Avançado"))
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                basicGroup.visibility = if (tab.position == 0) View.VISIBLE else View.GONE
+                advancedGroup.visibility = if (tab.position == 1) View.VISIBLE else View.GONE
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, resolutionOptions.map { if (it == 1080) "1080p (1920×1080)" else "720p (1280×720)" })
+        resolutionSpinner.setSelection(resolutionOptions.indexOf(prefs.getInt("resolution", 1080)).coerceAtLeast(0))
         val latencySpinner = view.findViewById<Spinner>(R.id.latencySpinner)
         val fpsSpinner = view.findViewById<Spinner>(R.id.fpsSpinner)
         val muteCheckBox = view.findViewById<CheckBox>(R.id.muteCheckBox)
@@ -321,6 +340,7 @@ class MainActivity : AppCompatActivity() {
                     .putInt("bitrate", bitrateSpinner.selectedItemPosition)
                     .putInt("latency", latencySpinner.selectedItemPosition)
                     .putInt("fps", fpsSpinner.selectedItemPosition)
+                    .putInt("resolution", resolutionOptions[resolutionSpinner.selectedItemPosition.coerceAtLeast(0)])
                     .putBoolean("muted", muteCheckBox.isChecked)
                     .putBoolean("returnEnabled", returnEnabled)
                     .putString("returnHost", returnHost)
@@ -331,6 +351,7 @@ class MainActivity : AppCompatActivity() {
                 applyReturnAudio()
 
                 isMuted = muteCheckBox.isChecked
+                binding.audioLevelMeter.muted = isMuted
                 lifecycleScope.launch {
                     runCatching {
                         applySelectedDevices()
@@ -512,17 +533,19 @@ class MainActivity : AppCompatActivity() {
     private suspend fun applySelectedMicrophone() {
         streamer.setAudioSource(PreferredMicrophoneSourceFactory(selectedMicrophoneId()))
         streamer.audioInput.isMuted = isMuted
+        binding.audioLevelMeter.muted = isMuted
     }
 
     private suspend fun applyVideoConfig() {
         val prefs = getSharedPreferences("stream", MODE_PRIVATE)
         val bitrateIndex = prefs.getInt("bitrate", bitrateOptions.indexOf(4)).coerceIn(0, bitrateOptions.lastIndex)
         val fpsIndex = prefs.getInt("fps", fpsOptions.indexOf(30)).coerceIn(0, fpsOptions.lastIndex)
+        val resolution = if (prefs.getInt("resolution", 1080) == 720) Size(1280, 720) else Size(1920, 1080)
         streamer.setVideoConfig(
             VideoConfig(
                 mimeType = MediaFormat.MIMETYPE_VIDEO_AVC,
                 startBitrate = bitrateOptions[bitrateIndex] * 1_000_000,
-                resolution = Size(1920, 1080),
+                resolution = resolution,
                 fps = fpsOptions[fpsIndex]
             )
         )
