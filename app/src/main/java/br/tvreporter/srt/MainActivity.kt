@@ -382,6 +382,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.returnPanel.visibility = View.VISIBLE
+        restoreReturnPanelPosition()
         returnPlayer.play(host, port)
         applyReturnAudio()
     }
@@ -419,36 +420,59 @@ class MainActivity : AppCompatActivity() {
         startReturnIfEnabled()
     }
 
+    /** Retorno flutuante: arraste tocando em qualquer parte; a posição fica salva. */
     private fun setupReturnDrag() {
         var downX = 0f
         var downY = 0f
         var startX = 0f
         var startY = 0f
+        val panel = binding.returnPanel
 
-        binding.returnDragHandle.setOnTouchListener { view, event ->
+        val listener = View.OnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    startX = binding.returnPanel.translationX
-                    startY = binding.returnPanel.translationY
+                    startX = panel.translationX
+                    startY = panel.translationY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val maxX = (binding.root.width - binding.returnPanel.width).coerceAtLeast(0).toFloat()
-                    val maxY = (binding.root.height - binding.returnPanel.height).coerceAtLeast(0).toFloat()
-                    binding.returnPanel.translationX =
-                        (startX + event.rawX - downX).coerceIn(0f, maxX)
-                    binding.returnPanel.translationY =
-                        (startY + event.rawY - downY).coerceIn(0f, maxY)
+                    placeReturnPanel(startX + event.rawX - downX, startY + event.rawY - downY)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    view.performClick()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    getSharedPreferences("stream", MODE_PRIVATE).edit()
+                        .putFloat("returnPanelX", panel.translationX)
+                        .putFloat("returnPanelY", panel.translationY)
+                        .apply()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
                     true
                 }
                 else -> false
             }
+        }
+        panel.setOnTouchListener(listener)
+        binding.returnDragHandle.setOnTouchListener(listener)
+
+    }
+
+    private fun placeReturnPanel(x: Float, y: Float) {
+        val panel = binding.returnPanel
+        if (panel.width == 0 || binding.root.width == 0) return
+        val minX = -panel.left.toFloat()
+        val minY = -panel.top.toFloat()
+        val maxX = (binding.root.width - panel.width - panel.left).toFloat().coerceAtLeast(minX)
+        val maxY = (binding.root.height - panel.height - panel.top).toFloat().coerceAtLeast(minY)
+        panel.translationX = x.coerceIn(minX, maxX)
+        panel.translationY = y.coerceIn(minY, maxY)
+    }
+
+    /** Volta o retorno para onde o repórter deixou da última vez. */
+    private fun restoreReturnPanelPosition() {
+        binding.returnPanel.post {
+            val prefs = getSharedPreferences("stream", MODE_PRIVATE)
+            placeReturnPanel(prefs.getFloat("returnPanelX", 0f), prefs.getFloat("returnPanelY", 0f))
         }
     }
 

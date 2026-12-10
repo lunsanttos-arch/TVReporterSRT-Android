@@ -11,7 +11,7 @@ import android.view.View
 import kotlin.math.max
 
 /**
- * Medidor de áudio no estilo das câmeras Blackmagic: dois canais verticais em dBFS,
+ * Medidor de áudio no estilo das câmeras Blackmagic: dois canais horizontais em dBFS,
  * escala de -60 a 0, verde/amarelo/vermelho, queda suave e marcador de pico.
  * (O microfone é mono, então os dois canais mostram o mesmo sinal.)
  */
@@ -64,27 +64,34 @@ class AudioLevelMeterView @JvmOverloads constructor(
         else -> Color.rgb(76, 217, 100)
     }
 
+    private fun xFor(db: Float, left: Float, right: Float): Float =
+        left + (db - floor) / (0f - floor) * (right - left)
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val labelWidth = 22 * density
-        val labelArea = 14 * density
-        val top = 6 * density
-        val bottom = height - labelArea
-        val barWidth = 12 * density
-        val gap = 6 * density
+        val labelWidth = 12 * density
+        val scaleHeight = 12 * density
+        val left = labelWidth
+        val right = width - 6 * density
+        val barHeight = 9 * density
+        val gap = 5 * density
         textPaint.textSize = 9 * density
 
-        // Escala
+        // Escala em cima
+        textPaint.textAlign = Paint.Align.CENTER
         for (mark in scale) {
-            val y = yFor(mark.toFloat(), top, bottom)
-            canvas.drawText(mark.toString(), labelWidth - 3 * density, y + 3 * density, textPaint)
+            val x = xFor(mark.toFloat(), left, right)
+            canvas.drawText(mark.toString(), x, 9 * density, textPaint)
             paint.color = Color.argb(70, 255, 255, 255)
-            canvas.drawRect(labelWidth, y - 0.5f * density, labelWidth + 2 * (barWidth + gap), y + 0.5f * density, paint)
+            canvas.drawRect(x - 0.5f * density, scaleHeight, x + 0.5f * density, scaleHeight + 2 * (barHeight + gap), paint)
         }
 
         for (channel in 0..1) {
-            val left = labelWidth + gap + channel * (barWidth + gap)
-            val right = left + barWidth
+            val top = scaleHeight + gap / 2 + channel * (barHeight + gap)
+            val bottom = top + barHeight
+
+            textPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText((channel + 1).toString(), 0f, bottom - 1 * density, textPaint)
 
             paint.color = Color.argb(90, 255, 255, 255)
             canvas.drawRect(left, top, right, bottom, paint)
@@ -94,29 +101,25 @@ class AudioLevelMeterView @JvmOverloads constructor(
             while (db < shownDb) {
                 val next = minOf(db + 1f, shownDb)
                 paint.color = colorFor(db)
-                canvas.drawRect(left, yFor(next, top, bottom), right, yFor(db, top, bottom), paint)
+                canvas.drawRect(xFor(db, left, right), top, xFor(next, left, right), bottom, paint)
                 db = next
             }
 
             // Marcador de pico
             if (peakDb > floor + 1) {
-                val y = yFor(peakDb, top, bottom)
+                val x = xFor(peakDb, left, right)
                 paint.color = colorFor(peakDb)
-                canvas.drawRect(left, y - 1.5f * density, right, y + 1.5f * density, paint)
+                canvas.drawRect(x - 1.5f * density, top, x + 1.5f * density, bottom, paint)
             }
-
-            textPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText((channel + 1).toString(), (left + right) / 2, height - 2 * density, textPaint)
-            textPaint.textAlign = Paint.Align.RIGHT
         }
 
         if (muted) {
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.color = Color.rgb(244, 67, 54)
-            textPaint.textSize = 11 * density
-            canvas.drawText("MUTE", width / 2f + 10 * density, (top + bottom) / 2, textPaint)
+            textPaint.textSize = 12 * density
+            canvas.drawText("MUTE", (left + right) / 2, scaleHeight + barHeight + gap + 4 * density, textPaint)
             textPaint.color = Color.argb(200, 255, 255, 255)
-            textPaint.textAlign = Paint.Align.RIGHT
         }
+        textPaint.textAlign = Paint.Align.RIGHT
     }
 }

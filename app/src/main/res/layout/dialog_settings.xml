@@ -30,6 +30,43 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="0dp"
+                    android:text="Câmera"
+                    android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/cameraSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Microfone / entrada de áudio"
+                    android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/microphoneSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp" />
+
+                <Button
+                    android:id="@+id/refreshDevicesButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Atualizar dispositivos" />
+
+                <CheckBox
+                    android:id="@+id/muteCheckBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Transmitir sem áudio (mute)" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
                     android:text="Resolução"
                     android:textStyle="bold" />
                 <Spinner
@@ -85,42 +122,6 @@
                     android:textSize="12sp"
                     android:textColor="#777777" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="Câmera"
-                    android:textStyle="bold" />
-
-                <Spinner
-                    android:id="@+id/cameraSpinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="Microfone / entrada de áudio"
-                    android:textStyle="bold" />
-
-                <Spinner
-                    android:id="@+id/microphoneSpinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp" />
-
-                <Button
-                    android:id="@+id/refreshDevicesButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Atualizar dispositivos" />
-
-                <CheckBox
-                    android:id="@+id/muteCheckBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Transmitir sem áudio (mute)" />
             </LinearLayout>
 
             <LinearLayout
